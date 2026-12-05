@@ -61,10 +61,19 @@ class UserLoginController extends Component
         /** @var array{email: string, password: string} $credentials */
         $credentials = $this->validate();
 
-        if (! Auth::attempt(
+        $authenticated = Auth::attempt(
             ['email' => $credentials['email'], 'password' => $credentials['password']],
             $this->remember
-        )) {
+        );
+
+        // Clear the plaintext password from component state before any
+        // re-render happens. Livewire serializes every public property into
+        // the snapshot it sends back to the browser, so leaving it set here
+        // mirrors the submitted password into the HTTP response on every
+        // failed/rate-limited attempt, not only on success.
+        $this->password = '';
+
+        if (! $authenticated) {
             RateLimiter::hit($this->throttleKey(), 1800);
 
             throw ValidationException::withMessages([
@@ -104,6 +113,10 @@ class UserLoginController extends Component
         }
 
         $seconds = RateLimiter::availableIn($this->throttleKey());
+
+        // Same reasoning as in login(): don't let the rate-limit early-exit
+        // re-render the component with the submitted password still in state.
+        $this->password = '';
 
         throw ValidationException::withMessages([
             'email' => "Zu viele Versuche. Bitte warte {$seconds} Sekunden.",
